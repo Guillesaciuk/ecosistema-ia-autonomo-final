@@ -1,0 +1,900 @@
+{
+  "name": "Ecosistema IA Autonomo - Atencion y Leads E-commerce",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "consulta-ecommerce",
+        "responseMode": "lastNode",
+        "options": {}
+      },
+      "id": "w",
+      "name": "Consulta Entrante (Webhook)",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        -304,
+        16
+      ],
+      "webhookId": "REDACTED"
+    },
+    {
+      "parameters": {
+        "jsCode": "const b = $input.first().json.body || $input.first().json;\nconst nombre = b.nombre || 'Cliente';\nconst email = b.email || '';\nlet msjs = b.mensajes; if(!msjs) msjs = b.mensaje ? [b.mensaje] : [];\nif(typeof msjs === 'string') msjs = [msjs];\nreturn [{ json: { nombre, email, canal: b.canal || 'Web', consolidado: msjs.join(' '), cantidadMensajes: msjs.length } }];"
+      },
+      "id": "c1",
+      "name": "Consolidar Buffer",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -128,
+        16
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "search",
+        "base": {
+          "__rl": true,
+          "value": "app_ID_REDACTED",
+          "mode": "id"
+        },
+        "table": {
+          "__rl": true,
+          "value": "tbl_ID_REDACTED",
+          "mode": "id"
+        },
+        "options": {}
+      },
+      "id": "rag",
+      "name": "RAG - Base Conocimiento",
+      "type": "n8n-nodes-base.airtable",
+      "typeVersion": 2.1,
+      "position": [
+        272,
+        0
+      ],
+      "credentials": {
+        "airtableTokenApi": {
+          "id": "CRED_REDACTED",
+          "name": "Airtable Guille"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const recs = $input.all().map(i=>i.json);\nconst dir = recs.map(r=>Object.entries(r).filter(([k])=>!['id','createdTime'].includes(k)).map(([k,v])=>k+': '+v).join(' | ')).join('\\n');\nconst c = $('Consolidar Buffer').first().json;\nreturn [{ json: { ...c, contextoRAG: dir } }];"
+      },
+      "id": "c2",
+      "name": "Armar Contexto RAG",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        464,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "modelName": "models/gemini-flash-latest",
+        "options": {}
+      },
+      "id": "gem",
+      "name": "Gemini Flash Lite",
+      "type": "@n8n/n8n-nodes-langchain.lmChatGoogleGemini",
+      "typeVersion": 1,
+      "position": [
+        688,
+        208
+      ],
+      "credentials": {
+        "googlePalmApi": {
+          "id": "CRED_REDACTED",
+          "name": "Google Gemini(PaLM) Api account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsonSchemaExample": "{\n  \"clasificacion\": \"Consulta General\",\n  \"prioridad\": \"Media\",\n  \"respuesta\": \"Texto de la respuesta al cliente.\"\n}"
+      },
+      "id": "parser",
+      "name": "Parser Estructurado",
+      "type": "@n8n/n8n-nodes-langchain.outputParserStructured",
+      "typeVersion": 1.2,
+      "position": [
+        832,
+        224
+      ]
+    },
+    {
+      "parameters": {
+        "promptType": "define",
+        "text": "=Sos el asistente de atencion al cliente de una TIENDA ONLINE de tecnologia. Analiza la consulta REAL del cliente y responde solo en base a lo que pide, usando las directrices de la marca.\n\nCRITERIOS DE CLASIFICACION (elegi EXACTAMENTE una):\n- Lead VIP: intencion de compra grande, mayorista, empresas, muchas unidades, factura A, presupuestos corporativos.\n- Reclamo: queja, producto fallado, pedido demorado o no recibido, cobro incorrecto.\n- Soporte Tecnico: problema con un producto ya comprado, instalacion, configuracion, garantia.\n- Consulta General: dudas simples de horarios, stock, medios de pago o envios.\nPRIORIDAD: Alta para Lead VIP y Reclamo; Media para Soporte Tecnico; Baja para Consulta General.\n\nDIRECTRICES DE MARCA (base de conocimiento):\n{{ $json.contextoRAG }}\n\nCONSULTA DEL CLIENTE (varios mensajes unidos):\n\"{{ $json.consolidado }}\"\n\nRedacta una respuesta CONCRETA que resuelva lo que el cliente pregunta (nada de respuestas genericas: menciona lo que pidio). Devolve clasificacion, prioridad y respuesta.",
+        "hasOutputParser": true
+      },
+      "id": "ia",
+      "name": "Clasificar y Redactar (IA)",
+      "type": "@n8n/n8n-nodes-langchain.chainLlm",
+      "typeVersion": 1.5,
+      "position": [
+        688,
+        0
+      ],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 4000,
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "operation": "create",
+        "base": {
+          "__rl": true,
+          "value": "app_ID_REDACTED",
+          "mode": "id"
+        },
+        "table": {
+          "__rl": true,
+          "value": "tbl_ID_REDACTED",
+          "mode": "id"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "Mensaje del Cliente": "={{ $('Consolidar Buffer').first().json.consolidado }}",
+            "Canal de Entrada": "={{ $('Consolidar Buffer').first().json.canal }}",
+            "Clasificacion IA": "={{ $json.output.clasificacion }}",
+            "Prioridad": "={{ $json.output.prioridad }}",
+            "Respuesta Generada por IA": "={{ $json.output.respuesta }}",
+            "Estado": "En Revision",
+            "Aprobado por Humano": false
+          }
+        },
+        "options": {}
+      },
+      "id": "save",
+      "name": "PAUSA HITL - Guardar (En Revision)",
+      "type": "n8n-nodes-base.airtable",
+      "typeVersion": 2.1,
+      "position": [
+        1040,
+        -112
+      ],
+      "credentials": {
+        "airtableTokenApi": {
+          "id": "CRED_REDACTED",
+          "name": "Airtable Guille"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "minutes",
+              "minutesInterval": 1
+            }
+          ]
+        }
+      },
+      "id": "sch",
+      "name": "Revisar Aprobados (cada 1 min)",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        -208,
+        400
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "search",
+        "base": {
+          "__rl": true,
+          "value": "app_ID_REDACTED",
+          "mode": "id"
+        },
+        "table": {
+          "__rl": true,
+          "value": "tbl_ID_REDACTED",
+          "mode": "id"
+        },
+        "filterByFormula": "={Estado}=\"En Revision\"",
+        "options": {}
+      },
+      "id": "bus",
+      "name": "Buscar En Revision",
+      "type": "n8n-nodes-base.airtable",
+      "typeVersion": 2.1,
+      "position": [
+        32,
+        400
+      ],
+      "credentials": {
+        "airtableTokenApi": {
+          "id": "CRED_REDACTED",
+          "name": "Airtable Guille"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 1
+          },
+          "combinator": "and",
+          "conditions": [
+            {
+              "leftValue": "={{ $json['Aprobado por Humano'] }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "iff",
+      "name": "FILTRO - Aprobado por Humano?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        240,
+        400
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const c=$json; return [{ json: { ...c, _envio: { canal: c['Canal de Entrada']||'Gmail', enviadoOk: true } } }];"
+      },
+      "id": "env",
+      "name": "Enviar Respuesta (Multicanal)",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        544,
+        384
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "update",
+        "base": {
+          "__rl": true,
+          "value": "app_ID_REDACTED",
+          "mode": "id"
+        },
+        "table": {
+          "__rl": true,
+          "value": "tbl_ID_REDACTED",
+          "mode": "id"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "id": "={{ $('Enviar Respuesta (Multicanal)').first().json.id }}",
+            "Estado": "Enviado"
+          },
+          "matchingColumns": [
+            "id"
+          ],
+          "schema": [
+            {
+              "id": "id",
+              "displayName": "id",
+              "required": false,
+              "defaultMatch": true,
+              "display": true,
+              "type": "string",
+              "readOnly": true
+            },
+            {
+              "id": "ID Consulta",
+              "displayName": "ID Consulta",
+              "required": false,
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "type": "string",
+              "readOnly": true,
+              "removed": false
+            },
+            {
+              "id": "Cliente",
+              "displayName": "Cliente",
+              "required": false,
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "type": "array",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "Mensaje del Cliente",
+              "displayName": "Mensaje del Cliente",
+              "required": false,
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "Canal de Entrada",
+              "displayName": "Canal de Entrada",
+              "required": false,
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "type": "options",
+              "options": [
+                {
+                  "name": "Gmail",
+                  "value": "Gmail"
+                },
+                {
+                  "name": "WhatsApp",
+                  "value": "WhatsApp"
+                },
+                {
+                  "name": "Slack",
+                  "value": "Slack"
+                },
+                {
+                  "name": "Web",
+                  "value": "Web"
+                },
+                {
+                  "name": "Correo Electrónico",
+                  "value": "Correo Electrónico"
+                },
+                {
+                  "name": "App Móvil",
+                  "value": "App Móvil"
+                },
+                {
+                  "name": "Teléfono",
+                  "value": "Teléfono"
+                }
+              ],
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "Clasificacion IA",
+              "displayName": "Clasificacion IA",
+              "required": false,
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "type": "options",
+              "options": [
+                {
+                  "name": "Soporte Tecnico",
+                  "value": "Soporte Tecnico"
+                },
+                {
+                  "name": "Reclamo",
+                  "value": "Reclamo"
+                },
+                {
+                  "name": "Lead VIP",
+                  "value": "Lead VIP"
+                },
+                {
+                  "name": "Consulta General",
+                  "value": "Consulta General"
+                }
+              ],
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "Prioridad",
+              "displayName": "Prioridad",
+              "required": false,
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "type": "options",
+              "options": [
+                {
+                  "name": "Alta",
+                  "value": "Alta"
+                },
+                {
+                  "name": "Media",
+                  "value": "Media"
+                },
+                {
+                  "name": "Baja",
+                  "value": "Baja"
+                }
+              ],
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "Respuesta Generada por IA",
+              "displayName": "Respuesta Generada por IA",
+              "required": false,
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "Estado",
+              "displayName": "Estado",
+              "required": false,
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "type": "options",
+              "options": [
+                {
+                  "name": "Pendiente",
+                  "value": "Pendiente"
+                },
+                {
+                  "name": "Procesado por IA",
+                  "value": "Procesado por IA"
+                },
+                {
+                  "name": "En Revision",
+                  "value": "En Revision"
+                },
+                {
+                  "name": "Aprobado por Humano",
+                  "value": "Aprobado por Humano"
+                },
+                {
+                  "name": "Enviado",
+                  "value": "Enviado"
+                },
+                {
+                  "name": "Error",
+                  "value": "Error"
+                }
+              ],
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "Aprobado por Humano",
+              "displayName": "Aprobado por Humano",
+              "required": false,
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "type": "boolean",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "Fecha de Ingreso",
+              "displayName": "Fecha de Ingreso",
+              "required": false,
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "type": "dateTime",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "Base de Conocimiento Recomendada",
+              "displayName": "Base de Conocimiento Recomendada",
+              "required": false,
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "type": "array",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "Historial de Estados",
+              "displayName": "Historial de Estados",
+              "required": false,
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "Errores Relacionados",
+              "displayName": "Errores Relacionados",
+              "required": false,
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "type": "string",
+              "readOnly": true,
+              "removed": false
+            },
+            {
+              "id": "Tiempo hasta Aprobacion (hrs)",
+              "displayName": "Tiempo hasta Aprobacion (hrs)",
+              "required": false,
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "type": "string",
+              "readOnly": true,
+              "removed": false
+            },
+            {
+              "id": "Registro de Errores",
+              "displayName": "Registro de Errores",
+              "required": false,
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "type": "array",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "Mensajes",
+              "displayName": "Mensajes",
+              "required": false,
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "type": "array",
+              "readOnly": false,
+              "removed": false
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {
+          "typecast": true
+        }
+      },
+      "id": "upd",
+      "name": "Marcar como Enviado",
+      "type": "n8n-nodes-base.airtable",
+      "typeVersion": 2.1,
+      "position": [
+        944,
+        384
+      ],
+      "credentials": {
+        "airtableTokenApi": {
+          "id": "CRED_REDACTED",
+          "name": "Airtable Guille"
+        }
+      }
+    },
+    {
+      "parameters": {},
+      "id": "ret",
+      "name": "Retenido - Espera Aprobacion",
+      "type": "n8n-nodes-base.noOp",
+      "typeVersion": 1,
+      "position": [
+        544,
+        576
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 1
+          },
+          "combinator": "and",
+          "conditions": [
+            {
+              "leftValue": "={{ $json.consolidado }}",
+              "rightValue": "",
+              "operator": {
+                "type": "string",
+                "operation": "notEmpty",
+                "singleValue": true
+              }
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "ifd",
+      "name": "Datos Completos?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        80,
+        16
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "create",
+        "base": {
+          "__rl": true,
+          "value": "app_ID_REDACTED",
+          "mode": "id"
+        },
+        "table": {
+          "__rl": true,
+          "value": "tbl_ID_REDACTED",
+          "mode": "id"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "Mensaje de Error": "Consulta recibida sin contenido: datos incompletos (ningun mensaje del cliente).",
+            "Paso del Flujo": "Validacion de entrada (Consolidar Buffer)"
+          }
+        },
+        "options": {}
+      },
+      "id": "ed",
+      "name": "Registrar Error - Datos Incompletos",
+      "type": "n8n-nodes-base.airtable",
+      "typeVersion": 2.1,
+      "position": [
+        272,
+        208
+      ],
+      "credentials": {
+        "airtableTokenApi": {
+          "id": "CRED_REDACTED",
+          "name": "Airtable Guille"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "create",
+        "base": {
+          "__rl": true,
+          "value": "app_ID_REDACTED",
+          "mode": "id"
+        },
+        "table": {
+          "__rl": true,
+          "value": "tbl_ID_REDACTED",
+          "mode": "id"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "Mensaje de Error": "={{ $json.error && $json.error.message ? $json.error.message : 'Fallo del motor de IA (Gemini) tras reintentos' }}",
+            "Paso del Flujo": "Motor de IA (Gemini)"
+          }
+        },
+        "options": {}
+      },
+      "id": "ei",
+      "name": "Registrar Error - Motor IA",
+      "type": "n8n-nodes-base.airtable",
+      "typeVersion": 2.1,
+      "position": [
+        1040,
+        80
+      ],
+      "credentials": {
+        "airtableTokenApi": {
+          "id": "CRED_REDACTED",
+          "name": "Airtable Guille"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "sendTo": "cliente@ejemplo.com",
+        "subject": "={{ 'Respuesta a tu consulta (' + ($json['Clasificacion IA'] || 'Consulta General') + ') - Tienda Online' }}",
+        "emailType": "text",
+        "message": "={{ $json['Respuesta Generada por IA'] || 'Gracias por tu consulta, te responderemos a la brevedad.' }}",
+        "options": {}
+      },
+      "id": "gml",
+      "name": "Enviar Respuesta por Gmail",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.1,
+      "position": [
+        752,
+        384
+      ],
+      "webhookId": "REDACTED",
+      "credentials": {
+        "gmailOAuth2": {
+          "id": "CRED_REDACTED",
+          "name": "Gmail Guille (OAuth2)"
+        }
+      }
+    }
+  ],
+  "connections": {
+    "Consulta Entrante (Webhook)": {
+      "main": [
+        [
+          {
+            "node": "Consolidar Buffer",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Consolidar Buffer": {
+      "main": [
+        [
+          {
+            "node": "Datos Completos?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "RAG - Base Conocimiento": {
+      "main": [
+        [
+          {
+            "node": "Armar Contexto RAG",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Armar Contexto RAG": {
+      "main": [
+        [
+          {
+            "node": "Clasificar y Redactar (IA)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Clasificar y Redactar (IA)": {
+      "main": [
+        [
+          {
+            "node": "PAUSA HITL - Guardar (En Revision)",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Registrar Error - Motor IA",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Gemini Flash Lite": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "Clasificar y Redactar (IA)",
+            "type": "ai_languageModel",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Parser Estructurado": {
+      "ai_outputParser": [
+        [
+          {
+            "node": "Clasificar y Redactar (IA)",
+            "type": "ai_outputParser",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Revisar Aprobados (cada 1 min)": {
+      "main": [
+        [
+          {
+            "node": "Buscar En Revision",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Buscar En Revision": {
+      "main": [
+        [
+          {
+            "node": "FILTRO - Aprobado por Humano?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "FILTRO - Aprobado por Humano?": {
+      "main": [
+        [
+          {
+            "node": "Enviar Respuesta (Multicanal)",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Retenido - Espera Aprobacion",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Enviar Respuesta (Multicanal)": {
+      "main": [
+        [
+          {
+            "node": "Enviar Respuesta por Gmail",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Datos Completos?": {
+      "main": [
+        [
+          {
+            "node": "RAG - Base Conocimiento",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Registrar Error - Datos Incompletos",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Enviar Respuesta por Gmail": {
+      "main": [
+        [
+          {
+            "node": "Marcar como Enviado",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate"
+  }
+}

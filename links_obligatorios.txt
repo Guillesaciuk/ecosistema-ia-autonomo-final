@@ -1,0 +1,31 @@
+========================================================
+ENLACES OBLIGATORIOS - ENTREGA FINAL
+Ecosistema de Automatizacion IA Autonomo
+Guillermo Saciuk - Curso AI Automation (Coderhouse)
+========================================================
+
+1) BASE DE DATOS EN MODO LECTURA (Airtable)
+   Que muestra: la tabla principal "Consultas" (el pipeline del cerebro)
+   con las consultas clasificadas por la IA, su canal, prioridad, respuesta
+   generada y estado. El modelo relacional completo (5 tablas vinculadas:
+   Clientes, Consultas, Mensajes, Base de Conocimiento, Registro de Errores)
+   esta documentado en el Manual de Estructuras de Datos (PDF 02).
+
+   URL: https://airtable.com/appD9QXSHDeE16UoY/shrQVectJn6fThi60
+
+
+2) DASHBOARD DE CONTROL EJECUTIVO (Airtable Shared View - Kanban "Panel de Control")
+   Que muestra: el pipeline en tiempo real, con las consultas apiladas
+   en columnas por Estado (Pendiente / Procesado por IA / En Revision /
+   Aprobado por Humano / Enviado / Error). Permite al dueno del negocio
+   monitorear la salud del ecosistema de un vistazo: cuantas consultas
+   estan esperando aprobacion (HITL), cuantas ya se enviaron (KPI de exito)
+   y cuantas cayeron en error (tasa de errores).
+
+   URL: https://airtable.com/appD9QXSHDeE16UoY/shr05Gky6GBAlD9ol
+
+
+--------------------------------------------------------
+NOTA: ambos enlaces son vistas compartidas de Airtable en
+modo SOLO LECTURA (publicas, no requieren cuenta para verlas).
+--------------------------------------------------------
